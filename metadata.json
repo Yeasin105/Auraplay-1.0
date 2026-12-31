@@ -1,0 +1,6 @@
+{
+  "name": "Sur Player — সুর প্লেয়ার",
+  "description": "ফোনে সরাসরি ইনস্টলযোগ্য অফলাইন মিউজিক ও অডিও প্লেয়ার। লোকাল MP3/অডিও গান চালান, ইকুয়ালাইজার, স্লিপ টাইমার ও ব্যাকগ্রাউন্ড প্লেব্যাক সহ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

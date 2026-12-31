@@ -1,0 +1,113 @@
+name: Build Android APK (Aura Play)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Aura Play Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2560m -Dfile.encoding=UTF-8"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        continue-on-error: true
+
+      - name: Install ImageMagick for launcher icon resizing
+        run: sudo apt-get update -y && sudo apt-get install -y imagemagick || true
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build production web app (Vite)
+        run: |
+          npm run build
+          test -f dist/index.html || (echo "ERROR: dist/index.html missing!" && exit 1)
+
+      - name: Install Capacitor 7 CLI & Android runtime
+        run: npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Add Android platform cleanly
+        run: |
+          rm -rf android
+          npx cap add android
+
+      - name: Patch AndroidManifest, app name, dark theme & custom orb icons
+        run: node scripts/patch-android.mjs
+
+      - name: Sync web bundle into Android project
+        run: npx cap sync android
+
+      - name: Ensure Android SDK path & licenses are ready
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK at: $SDK_DIR"
+          if [ -d "$SDK_DIR" ]; then
+            echo "sdk.dir=$SDK_DIR" > android/local.properties
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+            elif command -v sdkmanager >/dev/null 2>&1; then
+              yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            fi
+          fi
+
+      - name: Build installable APK with Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare named APK file
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH" || (echo "ERROR: APK not generated!" && exit 1)
+          cp "$APK_PATH" AuraPlay.apk
+          ls -lh AuraPlay.apk
+
+      - name: Upload APK as downloadable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraPlay-APK
+          path: AuraPlay.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases (direct phone download)
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: "ওরা প্লে (Aura Play) v1.0.${{ github.run_number }}"
+          body: |
+            সরাসরি আপনার Android ফোনে **AuraPlay.apk** ডাউনলোড করে ইনস্টল করুন।
+            - iOS 27 লিকুইড গ্লাস + One UI 9.5 + ColorOS এনিমেশন
+            - প্রতিটি ক্যাটাগরিতে ২০টি করে কাস্টমাইজেশন অপশন
+            - অফলাইন অডিও ও ভিডিও প্লেয়ার, ইকুয়ালাইজার ও স্লিপ টাইমার
+          files: AuraPlay.apk
+          make_latest: "true"

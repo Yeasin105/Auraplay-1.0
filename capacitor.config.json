@@ -1,0 +1,14 @@
+{
+  "appId": "com.auraplay.music",
+  "appName": "ওরা প্লে",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#060913",
+    "allowMixedContent": true,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
