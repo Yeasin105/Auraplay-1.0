@@ -1,11 +1,21 @@
 import {
+  BatteryCharging,
+  Bell,
   Check,
+  Heart,
   Moon,
+  Pause,
+  Repeat,
   RotateCcw,
+  RotateCw,
+  Shuffle,
+  SkipBack,
+  SkipForward,
   Sparkles,
   Sun,
   SunMedium,
   Waves,
+  X,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -18,6 +28,7 @@ import {
   VISUALIZER_STYLE_LIST,
   type AccentPalette,
   type CustomizationSettings,
+  type NotificationSettings,
   type VisualizerColorMode,
 } from '../types';
 import { Seekbar } from './Seekbar';
@@ -25,6 +36,10 @@ import { Visualizer } from './Visualizer';
 
 interface CustomizeViewProps {
   settings: CustomizationSettings;
+  notificationSettings: NotificationSettings;
+  batteryUnrestricted: boolean;
+  notifPermissionGranted: boolean;
+  isNativeAndroid: boolean;
   accent: AccentPalette;
   analyser: AnalyserNode | null;
   isPlaying: boolean;
@@ -34,6 +49,9 @@ interface CustomizeViewProps {
   surroundWidth: number;
   wakeLockSupported: boolean;
   onChange: (patch: Partial<CustomizationSettings>) => void;
+  onNotificationChange: (patch: Partial<NotificationSettings>) => void;
+  onRequestBatteryUnrestricted: () => void;
+  onRequestNotifPermission: () => void;
   onReset: () => void;
   onEqBandChange: (index: number, value: number) => void;
   onEqPresetSelect: (presetId: string) => void;
@@ -42,7 +60,7 @@ interface CustomizeViewProps {
   onEqReset: () => void;
 }
 
-type CustomSection = 'all' | 'glass' | 'theme' | 'mood' | 'seekbar' | 'viz' | 'shape' | 'eq';
+type CustomSection = 'all' | 'notif' | 'glass' | 'theme' | 'mood' | 'seekbar' | 'viz' | 'shape' | 'eq';
 
 const COLOR_MODES: Array<{ id: VisualizerColorMode; label: string }> = [
   { id: 'dual', label: 'ডুয়াল' },
@@ -55,6 +73,10 @@ const COLOR_MODES: Array<{ id: VisualizerColorMode; label: string }> = [
 
 export function CustomizeView({
   settings,
+  notificationSettings,
+  batteryUnrestricted,
+  notifPermissionGranted,
+  isNativeAndroid,
   accent,
   analyser,
   isPlaying,
@@ -64,6 +86,9 @@ export function CustomizeView({
   surroundWidth,
   wakeLockSupported,
   onChange,
+  onNotificationChange,
+  onRequestBatteryUnrestricted,
+  onRequestNotifPermission,
   onReset,
   onEqBandChange,
   onEqPresetSelect,
@@ -87,6 +112,7 @@ export function CustomizeView({
 
   const tabs: Array<{ id: CustomSection; label: string }> = [
     { id: 'all', label: 'সব' },
+    { id: 'notif', label: 'নোটিফিকেশন ও ব্যাটারি' },
     { id: 'glass', label: 'গ্লাস ও জেলি' },
     { id: 'seekbar', label: 'সিকবার (২০)' },
     { id: 'theme', label: 'থিম (২০)' },
@@ -137,6 +163,254 @@ export function CustomizeView({
           </button>
         ))}
       </div>
+
+      {/* 0. NOTIFICATION CUSTOMIZATION & BACKGROUND BATTERY OPTIMIZATION */}
+      {show('notif') && (
+        <div className="liquid-glass card-dynamic-radius space-y-5 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                নোটিফিকেশন কাস্টমাইজেশন ও ব্যাকগ্রাউন্ড প্লেব্যাক
+              </h3>
+            </div>
+            <span className="text-[11px] font-semibold text-[var(--accent)]">
+              তাৎক্ষণিক আপডেট
+            </span>
+          </div>
+
+          {/* Battery Optimization & Notification Permission Cards */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={onRequestBatteryUnrestricted}
+              className="jelly-btn flex items-center justify-between gap-3 rounded-2xl border border-[var(--glass-stroke)] bg-white/[0.05] p-3.5 text-left"
+            >
+              <div className="flex items-start gap-2.5">
+                <BatteryCharging className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
+                <div>
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    ব্যাটারি অপ্টিমাইজেশন বন্ধ করুন
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {batteryUnrestricted
+                      ? 'চালু আছে — ব্যাকগ্রাউন্ডে বন্ধ হবে না'
+                      : 'Samsung/Xiaomi-তে গান থামা আটকাতে ট্যাপ করুন'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                  batteryUnrestricted
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'liquid-cta text-[#060913]'
+                }`}
+              >
+                {batteryUnrestricted ? 'OK' : 'সেট করুন'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRequestNotifPermission}
+              className="jelly-btn flex items-center justify-between gap-3 rounded-2xl border border-[var(--glass-stroke)] bg-white/[0.05] p-3.5 text-left"
+            >
+              <div className="flex items-start gap-2.5">
+                <Bell className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
+                <div>
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    লকস্ক্রিন নোটিফিকেশন অনুমতি
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {!isNativeAndroid
+                      ? 'Android APK-তে কাজ করবে (Android 13+)'
+                      : notifPermissionGranted
+                        ? 'অনুমতি দেওয়া আছে'
+                        : 'লকস্ক্রিনে কন্ট্রোল দেখাতে অনুমতি দিন'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                  notifPermissionGranted
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'liquid-cta text-[#060913]'
+                }`}
+              >
+                {notifPermissionGranted ? 'OK' : 'অনুমতি'}
+              </span>
+            </button>
+          </div>
+
+          {/* Live Notification Preview Card */}
+          <div
+            className="rounded-[20px] border p-3.5 transition-all"
+            style={{
+              background:
+                notificationSettings.layoutStyle === 'custom'
+                  ? `linear-gradient(135deg, #0b1020 0%, ${notificationSettings.accentHex}28 100%)`
+                  : 'rgba(12, 16, 28, 0.85)',
+              borderColor:
+                notificationSettings.layoutStyle === 'custom'
+                  ? `${notificationSettings.accentHex}66`
+                  : 'rgba(255,255,255,0.14)',
+            }}
+          >
+            <div className="flex items-center gap-3">
+              {notificationSettings.showAlbumArt && (
+                <div
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow"
+                  style={{ background: notificationSettings.accentHex }}
+                >
+                  <Sparkles className="h-5 w-5 text-[#060913]" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                {notificationSettings.layoutStyle === 'custom' && (
+                  <p
+                    className="text-[10px] font-bold tracking-wide"
+                    style={{ color: notificationSettings.accentHex }}
+                  >
+                    ওরা প্লে · AURA PLAY
+                  </p>
+                )}
+                <p className="truncate text-sm font-bold text-white">রাতের আকাশে সুর</p>
+                {notificationSettings.showArtist && (
+                  <p className="truncate text-xs text-slate-300">অফলাইন মিডিয়া</p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 text-white/80">
+                {notificationSettings.showFavorite && (
+                  <Heart className="h-4 w-4" style={{ color: notificationSettings.accentHex }} />
+                )}
+                {notificationSettings.showClose && <X className="h-4 w-4" />}
+              </div>
+            </div>
+
+            <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-white/15">
+              <div
+                className="h-full w-2/5 rounded-full"
+                style={{ background: notificationSettings.accentHex }}
+              />
+            </div>
+
+            <div className="mt-2.5 flex items-center justify-center gap-3 text-white">
+              {notificationSettings.showShuffle && (
+                <Shuffle className="h-3.5 w-3.5" style={{ color: notificationSettings.accentHex }} />
+              )}
+              {notificationSettings.showRewind10 && <RotateCcw className="h-4 w-4" />}
+              <SkipBack className="h-4 w-4" />
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-full"
+                style={{ background: `${notificationSettings.accentHex}33`, color: notificationSettings.accentHex }}
+              >
+                <Pause className="h-4 w-4" fill="currentColor" />
+              </span>
+              <SkipForward className="h-4 w-4" />
+              {notificationSettings.showForward10 && <RotateCw className="h-4 w-4" />}
+              {notificationSettings.showRepeat && (
+                <Repeat className="h-3.5 w-3.5" style={{ color: notificationSettings.accentHex }} />
+              )}
+            </div>
+          </div>
+
+          {/* Layout Style Selector: Standard Media3 MediaStyle vs Custom RemoteViews */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[var(--text-secondary)]">নোটিফিকেশন লেআউট স্টাইল</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'standard', title: 'Standard Media3', sub: 'সিস্টেম MediaStyle + সিকবার' },
+                  { id: 'custom', title: 'Custom RemoteViews', sub: 'রঙিন কার্ড ও কাস্টম বাটন' },
+                ] as const
+              ).map((opt) => {
+                const active = notificationSettings.layoutStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onNotificationChange({ layoutStyle: opt.id })}
+                    className={`jelly-btn rounded-2xl border p-3 text-left ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--glass-stroke)] bg-white/[0.03]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold text-[var(--text-primary)]">{opt.title}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">{opt.sub}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Selectable Accent Color Theme for Notification */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[var(--text-secondary)]">
+              নোটিফিকেশন অ্যাকসেন্ট কালার
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {ACCENT_PALETTES.slice(0, 12).map((p) => {
+                const active = notificationSettings.accentHex.toLowerCase() === p.primary.toLowerCase();
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onNotificationChange({ accentHex: p.primary })}
+                    aria-label={p.name}
+                    className={`jelly-btn flex h-8 w-8 items-center justify-center rounded-full border-2 ${
+                      active ? 'scale-110 border-white' : 'border-transparent'
+                    }`}
+                    style={{ background: p.primary }}
+                  >
+                    {active && <Check className="h-3.5 w-3.5 text-[#060913]" strokeWidth={3} />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Toggle Extra Buttons & Display Options */}
+          <div className="grid grid-cols-1 gap-x-6 divide-y divide-[var(--glass-stroke)] sm:grid-cols-2 sm:divide-y-0">
+            {(
+              [
+                { key: 'showShuffle', label: 'শাফেল (Shuffle) বাটন' },
+                { key: 'showRepeat', label: 'রিপিট (Repeat) বাটন' },
+                { key: 'showFavorite', label: 'প্রিয় / হার্ট (Favorite) বাটন' },
+                { key: 'showRewind10', label: 'রিওয়াইন্ড (-10s) বাটন' },
+                { key: 'showForward10', label: 'ফরওয়ার্ড (+10s) বাটন' },
+                { key: 'showClose', label: 'ক্লোজ (Close) বাটন' },
+                { key: 'showAlbumArt', label: 'অ্যালবাম আর্ট দেখান' },
+                { key: 'showArtist', label: 'শিল্পীর নাম দেখান' },
+                { key: 'keepWhenPaused', label: 'পজ করলেও নোটিফিকেশন রাখুন' },
+              ] as Array<{ key: keyof NotificationSettings; label: string }>
+            ).map((item) => {
+              const checked = Boolean(notificationSettings[item.key]);
+              return (
+                <label
+                  key={item.key}
+                  className="flex min-h-[46px] cursor-pointer items-center justify-between border-b border-[var(--glass-stroke)]/60 py-2"
+                >
+                  <span className="text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => onNotificationChange({ [item.key]: e.target.checked })}
+                    className="peer sr-only"
+                  />
+                  <span className="relative h-6 w-11 shrink-0 rounded-full bg-slate-500/35 transition-colors peer-checked:bg-[var(--accent)]">
+                    <span
+                      className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                        checked ? 'translate-x-5' : ''
+                      }`}
+                    />
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 1. GLASS, RADIUS, JELLY & PLAYBACK TOGGLES */}
       {show('glass') && (

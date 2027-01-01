@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Aura Play Debug APK
+    name: Build Aura Play v1.1 Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -34,10 +34,6 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        continue-on-error: true
-
       - name: Install ImageMagick for launcher icon resizing
         run: sudo apt-get update -y && sudo apt-get install -y imagemagick || true
 
@@ -57,23 +53,27 @@ jobs:
           rm -rf android
           npx cap add android
 
-      - name: Patch AndroidManifest, app name, dark theme & custom orb icons
+      - name: Patch native Media3 service, notification layouts, manifest, version 1.1 & icons
         run: node scripts/patch-android.mjs
 
       - name: Sync web bundle into Android project
         run: npx cap sync android
 
-      - name: Ensure Android SDK path & licenses are ready
+      - name: Configure pre-installed ANDROID_HOME & accept licenses
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "Using Android SDK at: $SDK_DIR"
-          if [ -d "$SDK_DIR" ]; then
-            echo "sdk.dir=$SDK_DIR" > android/local.properties
-            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-              yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-            elif command -v sdkmanager >/dev/null 2>&1; then
-              yes | sdkmanager --licenses >/dev/null 2>&1 || true
-            fi
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "ERROR: Android SDK not found at $SDK_DIR"
+            exit 1
+          fi
+          echo "Using pre-installed Android SDK: $SDK_DIR"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_DIR" > android/local.properties
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
           fi
 
       - name: Build installable APK with Gradle
@@ -102,12 +102,13 @@ jobs:
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: "ওরা প্লে (Aura Play) v1.0.${{ github.run_number }}"
+          tag_name: v1.1.${{ github.run_number }}
+          name: "ওরা প্লে (Aura Play) v1.1.${{ github.run_number }}"
           body: |
-            সরাসরি আপনার Android ফোনে **AuraPlay.apk** ডাউনলোড করে ইনস্টল করুন।
-            - iOS 27 লিকুইড গ্লাস + One UI 9.5 + ColorOS এনিমেশন
-            - প্রতিটি ক্যাটাগরিতে ২০টি করে কাস্টমাইজেশন অপশন
-            - অফলাইন অডিও ও ভিডিও প্লেয়ার, ইকুয়ালাইজার ও স্লিপ টাইমার
+            সরাসরি আপনার Android ফোনে **AuraPlay.apk** ডাউনলোড করে আপডেট/ইনস্টল করুন (v1.1 · versionCode 2)।
+            - AndroidX Media3 ব্যাকগ্রাউন্ড সার্ভিস (স্ক্রিন অফ, লক ও Recent থেকে সরালেও বন্ধ হবে না)
+            - কাস্টমাইজেবল লকস্ক্রিন ও নোটিফিকেশন কন্ট্রোল (Standard MediaStyle + Custom RemoteViews)
+            - ডিভাইসের সব অডিও ও ভিডিও অটো-স্ক্যান (MediaStore)
+            - সেন্টারড 16:9 ওয়াইডস্ক্রিন ভিডিও প্লেয়ার ও ল্যান্ডস্কেপ ফুলস্ক্রিন মোড
           files: AuraPlay.apk
           make_latest: "true"

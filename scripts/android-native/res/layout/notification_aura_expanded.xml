@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notif_root_exp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_aura_notif"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/notif_art_exp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginEnd="12dp"
+            android:contentDescription="Album Art"
+            android:scaleType="centerCrop"
+            android:src="@mipmap/ic_launcher" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/notif_badge_exp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ওরা প্লে · AURA PLAY"
+                android:textColor="#38BDF8"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/notif_title_exp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Aura Play"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/notif_artist_exp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="ওরা প্লে"
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/notif_btn_fav_exp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Favorite"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_heart" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_close_exp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Close"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_close" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/notif_progress_exp"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="4dp"
+        android:max="1000"
+        android:progress="0" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingTop="4dp">
+
+        <ImageButton
+            android:id="@+id/notif_btn_shuffle_exp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Shuffle"
+            android:padding="7dp"
+            android:src="@drawable/ic_aura_shuffle" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_rew_exp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Rewind 10s"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_rew_10" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_prev_exp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="4dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Previous"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_prev" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_play_exp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Play or Pause"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_play" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_next_exp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="4dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Next"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_next" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_fwd_exp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Forward 10s"
+            android:padding="6dp"
+            android:src="@drawable/ic_aura_fwd_10" />
+
+        <ImageButton
+            android:id="@+id/notif_btn_repeat_exp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Repeat"
+            android:padding="7dp"
+            android:src="@drawable/ic_aura_repeat" />
+    </LinearLayout>
+</LinearLayout>

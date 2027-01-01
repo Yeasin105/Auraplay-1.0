@@ -73,6 +73,7 @@ interface PlayerViewProps {
   onToggleVideoAudioMode: () => void;
   onPiP: () => void;
   onFullscreen: () => void;
+  onOpenNativeVideo?: () => void;
   onShare: () => void;
 }
 
@@ -115,6 +116,7 @@ export function PlayerView({
   onToggleVideoAudioMode,
   onPiP,
   onFullscreen,
+  onOpenNativeVideo,
   onShare,
 }: PlayerViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -140,88 +142,110 @@ export function PlayerView({
 
   return (
     <section className="animate-coloros-enter liquid-glass card-dynamic-radius flex flex-col items-center justify-between space-y-5 p-5 sm:p-7">
-      {/* Media Stage: Video OR Customizable Album Art Shape with optional Ring/Petal Aura */}
-      <div className="relative flex w-full flex-col items-center justify-center pt-1">
+      {/* Media Stage: Centered 16:9 Widescreen Video OR Customizable Album Art Shape */}
+      <div className="relative flex min-h-[240px] w-full flex-col items-center justify-center py-2">
         {showingVideo ? (
-          <div
-            onClick={() => setShowVideoControls((v) => !v)}
-            className="relative aspect-video w-full cursor-pointer overflow-hidden rounded-[26px] border border-[var(--glass-stroke)] bg-black shadow-2xl"
-          >
-            <div
-              ref={(el) => {
-                const media = mediaRef.current;
-                if (el && media && media.parentElement !== el) {
-                  el.appendChild(media);
-                }
-                return () => {
-                  const dock = hiddenMediaDockRef.current;
-                  if (dock && media && media.parentElement === el) {
-                    dock.appendChild(media);
-                  }
-                };
-              }}
-              className="h-full w-full"
-            />
+          currentTrack?.source === 'device' && onOpenNativeVideo ? (
+            <div className="relative flex aspect-video w-full flex-col items-center justify-center overflow-hidden rounded-[26px] border border-[var(--glass-stroke)] bg-black p-4 text-center shadow-2xl">
+              <Film className="mb-3 h-10 w-10 text-[var(--accent)]" />
+              <p className="max-w-xs truncate text-sm font-bold text-white">
+                {currentTrack.title}
+              </p>
+              <p className="mt-1 text-xs text-slate-300">
+                16:9 ওয়াইডস্ক্রিন ফুল-HD ও ল্যান্ডস্কেপ ফুলস্ক্রিন প্লেয়ার
+              </p>
+              <button
+                type="button"
+                onClick={onOpenNativeVideo}
+                className="jelly-btn liquid-cta mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-full px-5 text-xs font-bold text-[#060913]"
+              >
+                <Maximize2 className="h-4 w-4" />
+                16:9 ভিডিও ও ফুলস্ক্রিন খুলুন
+              </button>
+            </div>
+          ) : (
+            <div className="flex w-full items-center justify-center">
+              <div
+                onClick={() => setShowVideoControls((v) => !v)}
+                className="relative aspect-video w-full cursor-pointer overflow-hidden rounded-[26px] border border-[var(--glass-stroke)] bg-black shadow-2xl"
+              >
+                <div
+                  ref={(el) => {
+                    const media = mediaRef.current;
+                    if (el && media && media.parentElement !== el) {
+                      el.appendChild(media);
+                    }
+                    return () => {
+                      const dock = hiddenMediaDockRef.current;
+                      if (dock && media && media.parentElement === el) {
+                        dock.appendChild(media);
+                      }
+                    };
+                  }}
+                  className="flex h-full w-full items-center justify-center bg-black"
+                />
 
-            {/* Auto-hiding Liquid Glass Video Controls */}
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/70 via-transparent to-black/35 p-3 transition-opacity duration-200 ${
-                showVideoControls ? 'opacity-100' : 'pointer-events-none opacity-0'
-              }`}
-            >
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={onPiP}
-                  aria-label="পপ-আপ মিনি উইন্ডো"
-                  className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
+                {/* Auto-hiding Liquid Glass Video Controls */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/75 via-transparent to-black/35 p-3 transition-opacity duration-200 ${
+                    showVideoControls ? 'opacity-100' : 'pointer-events-none opacity-0'
+                  }`}
                 >
-                  <PictureInPicture2 className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onFullscreen}
-                  aria-label="ফুলস্ক্রিন"
-                  className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
-                >
-                  <Maximize2 className="h-4 w-4" />
-                </button>
-              </div>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={onPiP}
+                      aria-label="পপ-আপ মিনি উইন্ডো"
+                      className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
+                    >
+                      <PictureInPicture2 className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onFullscreen}
+                      aria-label="ফুলস্ক্রিন ল্যান্ডস্কেপ"
+                      className="jelly-btn flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
+                    >
+                      <Maximize2 className="h-4 w-4" />
+                    </button>
+                  </div>
 
-              <div className="flex items-center justify-center gap-5">
-                <button
-                  type="button"
-                  onClick={() => onSeekRelative(-10)}
-                  aria-label="১০ সেকেন্ড পেছনে"
-                  className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
-                >
-                  <RotateCcw className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onPlayPause}
-                  aria-label={isPlaying ? 'থামান' : 'চালান'}
-                  className="jelly-btn liquid-cta flex h-13 w-13 items-center justify-center rounded-full text-[#060913]"
-                >
-                  {isPlaying ? <Pause className="h-6 w-6" fill="currentColor" /> : <Play className="h-6 w-6 translate-x-0.5" fill="currentColor" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSeekRelative(10)}
-                  aria-label="১০ সেকেন্ড সামনে"
-                  className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
-                >
-                  <RotateCw className="h-5 w-5" />
-                </button>
-              </div>
+                  <div className="flex items-center justify-center gap-5">
+                    <button
+                      type="button"
+                      onClick={() => onSeekRelative(-10)}
+                      aria-label="১০ সেকেন্ড পেছনে"
+                      className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
+                    >
+                      <RotateCcw className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onPlayPause}
+                      aria-label={isPlaying ? 'থামান' : 'চালান'}
+                      className="jelly-btn liquid-cta flex h-13 w-13 items-center justify-center rounded-full text-[#060913]"
+                    >
+                      {isPlaying ? <Pause className="h-6 w-6" fill="currentColor" /> : <Play className="h-6 w-6 translate-x-0.5" fill="currentColor" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSeekRelative(10)}
+                      aria-label="১০ সেকেন্ড সামনে"
+                      className="jelly-btn flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
+                    >
+                      <RotateCw className="h-5 w-5" />
+                    </button>
+                  </div>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-white/90 tabular-nums">
-                <span>-10s / +10s</span>
-                <span>{formatTime(currentTime)} / {formatTime(safeDuration)}</span>
+                  <div className="flex items-center justify-between text-[11px] font-mono text-white/90 tabular-nums">
+                    <span>16:9 · -10s / +10s</span>
+                    <span>{formatTime(currentTime)} / {formatTime(safeDuration)}</span>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          )
         ) : (
           <div className="relative flex h-64 w-64 items-center justify-center sm:h-72 sm:w-72">
             {settings.auroraGlow > 0 && (

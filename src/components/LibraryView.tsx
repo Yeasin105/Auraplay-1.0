@@ -6,7 +6,9 @@ import {
   Heart,
   Music,
   Plus,
+  RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -21,6 +23,11 @@ interface LibraryViewProps {
   currentTrackId: string | null;
   isPlaying: boolean;
   isImporting: boolean;
+  isNativeAndroid?: boolean;
+  isScanning?: boolean;
+  mediaPermissionDenied?: boolean;
+  onRescanDevice?: () => void;
+  onRequestPermission?: () => void;
   onSelectTrack: (track: Track) => void;
   onToggleFavorite: (track: Track) => void;
   onDeleteTrack: (track: Track) => void;
@@ -35,6 +42,11 @@ export function LibraryView({
   currentTrackId,
   isPlaying,
   isImporting,
+  isNativeAndroid = false,
+  isScanning = false,
+  mediaPermissionDenied = false,
+  onRescanDevice,
+  onRequestPermission,
   onSelectTrack,
   onToggleFavorite,
   onDeleteTrack,
@@ -102,27 +114,65 @@ export function LibraryView({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onTriggerFolderImport}
-            disabled={isImporting}
-            className="jelly-btn liquid-glass inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-60"
-          >
-            <FolderOpen className="h-4 w-4 text-[var(--accent)]" />
-            ফোল্ডার
-          </button>
+          {isNativeAndroid && onRescanDevice ? (
+            <button
+              type="button"
+              onClick={onRescanDevice}
+              disabled={isScanning}
+              className="jelly-btn liquid-cta inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 text-xs font-bold text-[#060913] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-4 w-4 ${isScanning ? 'animate-spin' : ''}`} />
+              {isScanning ? 'স্ক্যান হচ্ছে...' : 'রিস্ক্যান'}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onTriggerFolderImport}
+                disabled={isImporting}
+                className="jelly-btn liquid-glass inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-60"
+              >
+                <FolderOpen className="h-4 w-4 text-[var(--accent)]" />
+                ফোল্ডার
+              </button>
 
-          <button
-            type="button"
-            onClick={onTriggerImport}
-            disabled={isImporting}
-            className="jelly-btn liquid-cta inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 text-xs font-bold text-[#060913] disabled:opacity-60"
-          >
-            <Plus className="h-4 w-4" />
-            {isImporting ? 'যোগ হচ্ছে...' : 'ফাইল যোগ'}
-          </button>
+              <button
+                type="button"
+                onClick={onTriggerImport}
+                disabled={isImporting}
+                className="jelly-btn liquid-cta inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 text-xs font-bold text-[#060913] disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" />
+                {isImporting ? 'যোগ হচ্ছে...' : 'ফাইল যোগ'}
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Permission Banner on Android APK when media access is denied */}
+      {isNativeAndroid && mediaPermissionDenied && onRequestPermission && (
+        <div className="liquid-glass card-dynamic-radius flex flex-col gap-3 border border-[var(--accent)]/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
+            <div>
+              <p className="text-sm font-bold text-[var(--text-primary)]">
+                ফোনের সব অডিও ও ভিডিও স্বয়ংক্রিয়ভাবে দেখাতে অনুমতি দিন
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                এক-এক করে ফাইল সিলেক্ট করতে হবে না — অনুমতি দিলেই সব গান ও ভিডিও নিজে থেকেই চলে আসবে।
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onRequestPermission}
+            className="jelly-btn liquid-cta min-h-[40px] shrink-0 whitespace-nowrap rounded-2xl px-4 text-xs font-bold text-[#060913]"
+          >
+            অনুমতি দিন
+          </button>
+        </div>
+      )}
 
       {/* Recently Played Carousel */}
       {recentlyPlayed.length > 0 && (
@@ -197,18 +247,44 @@ export function LibraryView({
         <div className="liquid-glass card-dynamic-radius flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
           <Upload className="mb-3 h-8 w-8 text-[var(--accent)]" />
           <p className="text-sm font-semibold text-[var(--text-primary)]">
-            {mode === 'video' ? 'এখনো কোনো ভিডিও যোগ করা হয়নি' : 'কোনো ফাইল পাওয়া যায়নি'}
+            {mode === 'video' ? 'এখনো কোনো ভিডিও পাওয়া যায়নি' : 'কোনো ফাইল পাওয়া যায়নি'}
           </p>
           <p className="mt-1 max-w-xs text-xs text-[var(--text-secondary)]">
-            ফোনের স্টোরেজ বা পুরো Music/Video ফোল্ডার বাছাই করুন।
+            {isNativeAndroid
+              ? mediaPermissionDenied
+                ? 'অনুমতি দিলে ফোনের সব অডিও ও ভিডিও অটো-স্ক্যান হবে।'
+                : 'ফোনের স্টোরেজ নতুন করে স্ক্যান করতে রিস্ক্যান বাটনে চাপুন।'
+              : 'ফোনের স্টোরেজ বা পুরো Music/Video ফোল্ডার বাছাই করুন।'}
           </p>
           <button
             type="button"
-            onClick={onTriggerImport}
+            onClick={
+              isNativeAndroid
+                ? mediaPermissionDenied
+                  ? onRequestPermission
+                  : onRescanDevice
+                : onTriggerImport
+            }
             className="jelly-btn liquid-cta mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-2xl px-4 text-xs font-bold text-[#060913]"
           >
-            <Plus className="h-4 w-4" />
-            ফাইল বাছুন
+            {isNativeAndroid ? (
+              mediaPermissionDenied ? (
+                <>
+                  <ShieldCheck className="h-4 w-4" />
+                  অনুমতি দিন
+                </>
+              ) : (
+                <>
+                  <RefreshCw className={`h-4 w-4 ${isScanning ? 'animate-spin' : ''}`} />
+                  রিস্ক্যান করুন
+                </>
+              )
+            ) : (
+              <>
+                <Plus className="h-4 w-4" />
+                ফাইল বাছুন
+              </>
+            )}
           </button>
         </div>
       ) : (

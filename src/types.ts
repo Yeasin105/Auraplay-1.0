@@ -313,6 +313,36 @@ export const DEFAULT_CUSTOMIZATION: CustomizationSettings = {
   sleepFadeOut: true,
 };
 
+export type NotificationLayoutStyle = 'standard' | 'custom';
+
+export interface NotificationSettings {
+  layoutStyle: NotificationLayoutStyle;
+  accentHex: string;
+  showShuffle: boolean;
+  showRepeat: boolean;
+  showFavorite: boolean;
+  showRewind10: boolean;
+  showForward10: boolean;
+  showClose: boolean;
+  showAlbumArt: boolean;
+  showArtist: boolean;
+  keepWhenPaused: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  layoutStyle: 'standard',
+  accentHex: '#38BDF8',
+  showShuffle: true,
+  showRepeat: true,
+  showFavorite: true,
+  showRewind10: false,
+  showForward10: false,
+  showClose: true,
+  showAlbumArt: true,
+  showArtist: true,
+  keepWhenPaused: true,
+};
+
 export interface Track {
   id: string;
   title: string;
@@ -320,13 +350,15 @@ export interface Track {
   album: string;
   duration: number;
   favorite: boolean;
-  source: 'local' | 'demo';
+  source: 'local' | 'demo' | 'device';
   mediaKind: 'audio' | 'video';
   addedAt: number;
   lastPlayedAt?: number;
   mimeType?: string;
   sizeBytes?: number;
   demoKey?: 'morning' | 'rain' | 'flute';
+  uri?: string;
+  artworkUri?: string;
 }
 
 export const COVER_ART_URL = '/src/assets/images/aura_play_default_art_1798747146206.jpg';

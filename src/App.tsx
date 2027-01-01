@@ -29,10 +29,12 @@ import {
   BACKGROUND_MOODS,
   COVER_ART_URL,
   DEFAULT_CUSTOMIZATION,
+  DEFAULT_NOTIFICATION_SETTINGS,
   EQ_FREQUENCIES,
   EQ_PRESETS,
   type AppTab,
   type CustomizationSettings,
+  type NotificationSettings,
   type RepeatMode,
   type Track,
 } from './types';
@@ -45,6 +47,11 @@ import {
 } from './utils/audioStorage';
 import { DEMO_TRACKS, synthesizeDemoWav } from './utils/demoSynth';
 import { cleanFileTitle } from './utils/format';
+import {
+  getAuraNative,
+  isNativeAndroidApp,
+  mapScannedItemsToTracks,
+} from './utils/nativeBridge';
 
 const PREFS_KEY = 'aura-play-prefs-v4';
 
@@ -60,6 +67,7 @@ interface SavedPrefs {
   demoFavorites: string[];
   demoRecent: Record<string, number>;
   customization: CustomizationSettings;
+  notificationSettings: NotificationSettings;
 }
 
 function loadPrefs(): SavedPrefs {
@@ -85,6 +93,10 @@ function loadPrefs(): SavedPrefs {
         ...DEFAULT_CUSTOMIZATION,
         ...(parsed.customization || {}),
       },
+      notificationSettings: {
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        ...(parsed.notificationSettings || {}),
+      },
     };
   } catch {
     return {
@@ -99,6 +111,7 @@ function loadPrefs(): SavedPrefs {
       demoFavorites: [],
       demoRecent: {},
       customization: DEFAULT_CUSTOMIZATION,
+      notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
     };
   }
 }
@@ -141,6 +154,15 @@ export default function App() {
   const [customization, setCustomization] = useState<CustomizationSettings>(
     initialPrefs.customization
   );
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(
+    initialPrefs.notificationSettings
+  );
+  const [isNativeAndroid] = useState(() => isNativeAndroidApp());
+  const [activeEngine, setActiveEngine] = useState<'web' | 'native'>('web');
+  const [isScanningDevice, setIsScanningDevice] = useState(false);
+  const [mediaPermissionDenied, setMediaPermissionDenied] = useState(false);
+  const [batteryUnrestricted, setBatteryUnrestricted] = useState(false);
+  const [notifPermissionGranted, setNotifPermissionGranted] = useState(true);
   const [tracks, setTracks] = useState<Track[]>(() =>
     DEMO_TRACKS.map((t) => ({
       ...t,
@@ -279,13 +301,148 @@ export default function App() {
       demoFavorites,
       demoRecent,
       customization,
+      notificationSettings,
     };
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
     }
-  }, [volume, playbackRate, shuffle, repeat, eqGains, eqPreset, bassBoost, surroundWidth, tracks, customization]);
+  }, [volume, playbackRate, shuffle, repeat, eqGains, eqPreset, bassBoost, surroundWidth, tracks, customization, notificationSettings]);
+
+  // Native Android MediaStore Auto-Scan + Battery Optimization + Notification Config Sync
+  const runDeviceScan = useCallback(
+    async (requestIfNeeded: boolean) => {
+      const native = getAuraNative();
+      if (!native) return;
+      setIsScanningDevice(true);
+      try {
+        let perms = await native.checkMediaPermissions();
+        if (!perms.allMediaGranted && requestIfNeeded) {
+          perms = await native.requestMediaPermissions();
+        }
+        setNotifPermissionGranted(perms.notificationsGranted);
+        if (!perms.audioGranted && !perms.videoGranted) {
+          setMediaPermissionDenied(true);
+          return;
+        }
+        setMediaPermissionDenied(false);
+        const res = await native.scanDeviceMedia();
+        const scanned = mapScannedItemsToTracks(res.items || []);
+        if (scanned.length > 0) {
+          setTracks((prev) => {
+            const nonDevice = prev.filter((t) => t.source !== 'device');
+            return [...scanned, ...nonDevice];
+          });
+          setCurrentTrackId((prevId) => {
+            if (prevId && prevId.startsWith('dev-')) return prevId;
+            const firstAudio = scanned.find((t) => t.mediaKind === 'audio') ?? scanned[0];
+            setDuration(firstAudio.duration);
+            return firstAudio.id;
+          });
+          showNotice(`${scanned.length}টি অডিও ও ভিডিও পাওয়া গেছে।`);
+        } else {
+          showNotice('ডিভাইসে কোনো অডিও বা ভিডিও পাওয়া যায়নি।');
+        }
+      } catch {
+        setMediaPermissionDenied(true);
+      } finally {
+        setIsScanningDevice(false);
+      }
+    },
+    [showNotice]
+  );
+
+  useEffect(() => {
+    const native = getAuraNative();
+    if (!native) return;
+
+    let disposed = false;
+    let sub: { remove: () => Promise<void> } | null = null;
+
+    const refreshNativeStatuses = async () => {
+      try {
+        const batt = await native.isIgnoringBatteryOptimizations();
+        if (!disposed) setBatteryUnrestricted(batt.ignoring);
+        const perms = await native.checkMediaPermissions();
+        if (!disposed) {
+          setNotifPermissionGranted(perms.notificationsGranted);
+          setMediaPermissionDenied(!perms.audioGranted && !perms.videoGranted);
+        }
+      } catch {
+        // Ignore
+      }
+    };
+
+    const init = async () => {
+      await refreshNativeStatuses();
+      try {
+        const cfg = await native.getNotificationConfig();
+        if (!disposed && cfg && Object.keys(cfg).length > 0) {
+          setNotificationSettings((prev) => ({ ...prev, ...cfg }));
+        }
+      } catch {
+        // Ignore
+      }
+      await runDeviceScan(false);
+      try {
+        sub = await native.addListener('playbackState', (st) => {
+          if (disposed || !st.hasMedia) return;
+          setActiveEngine('native');
+          if (st.mediaId) setCurrentTrackId(st.mediaId);
+          setIsPlaying(Boolean(st.isPlaying));
+          if (typeof st.positionSec === 'number') setCurrentTime(st.positionSec);
+          if (typeof st.durationSec === 'number' && st.durationSec > 0) setDuration(st.durationSec);
+          if (typeof st.shuffle === 'boolean') setShuffle(st.shuffle);
+          if (st.repeat === 'off' || st.repeat === 'all' || st.repeat === 'one') setRepeat(st.repeat);
+          if (typeof st.playbackRate === 'number' && st.playbackRate > 0) setPlaybackRate(st.playbackRate);
+          if (st.mediaId && typeof st.favorite === 'boolean') {
+            setTracks((prev) =>
+              prev.map((t) => (t.id === st.mediaId ? { ...t, favorite: Boolean(st.favorite) } : t))
+            );
+          }
+        });
+      } catch {
+        // Ignore
+      }
+    };
+
+    void init();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshNativeStatuses();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (sub) void sub.remove();
+    };
+  }, [runDeviceScan]);
+
+  // Restore portrait orientation when exiting web fullscreen video
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        try {
+          const orient = screen.orientation as unknown as {
+            lock?: (o: string) => Promise<void>;
+            unlock?: () => void;
+          };
+          orient?.lock?.('portrait')?.catch?.(() => {
+            orient?.unlock?.();
+          });
+        } catch {
+          // Ignore unsupported browsers
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   // Load saved local files from IndexedDB
   useEffect(() => {
@@ -467,19 +624,25 @@ export default function App() {
 
   // Volume + final 12-second smooth fade-out for Sleep Timer
   useEffect(() => {
-    const media = mediaRef.current;
-    if (!media) return;
     let fadeFactor = 1;
     if (customization.sleepFadeOut && sleepRemainingSec !== null && sleepRemainingSec <= 12) {
       fadeFactor = Math.max(0.04, sleepRemainingSec / 12);
     }
-    media.volume = isMuted ? 0 : volume * fadeFactor;
-  }, [volume, isMuted, sleepRemainingSec, customization.sleepFadeOut]);
+    const finalVol = isMuted ? 0 : volume * fadeFactor;
+    const media = mediaRef.current;
+    if (media) media.volume = finalVol;
+    if (activeEngine === 'native') {
+      void getAuraNative()?.setVolume({ volume: finalVol });
+    }
+  }, [activeEngine, volume, isMuted, sleepRemainingSec, customization.sleepFadeOut]);
 
   useEffect(() => {
     const media = mediaRef.current;
     if (media) media.playbackRate = playbackRate;
-  }, [playbackRate]);
+    if (activeEngine === 'native') {
+      void getAuraNative()?.setPlaybackSpeed({ speed: playbackRate });
+    }
+  }, [activeEngine, playbackRate]);
 
   const loadTrackSource = useCallback(async (track: Track): Promise<string | null> => {
     let blob: Blob | null = null;
@@ -517,8 +680,54 @@ export default function App() {
 
   const playTrack = useCallback(
     async (track: Track, autoPlay = true) => {
+      const native = getAuraNative();
+
+      // Route device MediaStore files directly to unstoppable native Media3 ExoPlayer service
+      if (track.source === 'device' && track.uri && native) {
+        const media = mediaRef.current;
+        if (media) media.pause();
+        setActiveEngine('native');
+        setCurrentTrackId(track.id);
+        setCurrentTime(0);
+        setDuration(track.duration);
+        if (track.mediaKind === 'video') setVideoOnlyAudio(false);
+
+        const queueTracks = tracks.filter(
+          (t) => t.source === 'device' && t.uri && t.mediaKind === track.mediaKind
+        );
+        const startIndex = Math.max(0, queueTracks.findIndex((t) => t.id === track.id));
+        try {
+          await native.playQueue({
+            items: queueTracks.map((t) => ({
+              id: t.id,
+              uri: t.uri as string,
+              title: t.title,
+              artist: t.artist,
+              album: t.album,
+              artworkUri: t.artworkUri,
+            })),
+            startIndex,
+            autoPlay,
+            openVideo: track.mediaKind === 'video',
+          });
+          await native.setShuffle({ enabled: shuffle });
+          await native.setRepeat({ mode: repeat });
+          await native.setPlaybackSpeed({ speed: playbackRate });
+          await native.setVolume({ volume: isMuted ? 0 : volume });
+          setIsPlaying(autoPlay);
+          markRecentlyPlayed(track);
+        } catch {
+          showNotice('ফাইলটি চালু করা যায়নি।');
+        }
+        return;
+      }
+
       const media = mediaRef.current;
       if (!media) return;
+      if (activeEngine === 'native') {
+        void native?.stopPlayback();
+        setActiveEngine('web');
+      }
 
       setCurrentTrackId(track.id);
       setCurrentTime(0);
@@ -548,10 +757,15 @@ export default function App() {
         }
       }
     },
-    [ensureAudioGraph, isMuted, loadTrackSource, markRecentlyPlayed, playbackRate, showNotice, volume]
+    [activeEngine, ensureAudioGraph, isMuted, loadTrackSource, markRecentlyPlayed, playbackRate, repeat, showNotice, shuffle, tracks, volume]
   );
 
   const handlePlayPause = useCallback(async () => {
+    if (activeEngine === 'native' && currentTrack?.source === 'device') {
+      await getAuraNative()?.togglePlayPause();
+      return;
+    }
+
     const media = mediaRef.current;
     if (!media || !currentTrack) return;
     ensureAudioGraph();
@@ -562,7 +776,7 @@ export default function App() {
       return;
     }
 
-    if (!media.src) {
+    if (!media.src || currentTrack.source === 'device') {
       await playTrack(currentTrack, true);
       return;
     }
@@ -574,10 +788,14 @@ export default function App() {
     } catch {
       await playTrack(currentTrack, true);
     }
-  }, [currentTrack, ensureAudioGraph, isPlaying, markRecentlyPlayed, playTrack]);
+  }, [activeEngine, currentTrack, ensureAudioGraph, isPlaying, markRecentlyPlayed, playTrack]);
 
   const handleNext = useCallback(
     (fromEnded = false) => {
+      if (!fromEnded && activeEngine === 'native') {
+        void getAuraNative()?.nextTrack();
+        return;
+      }
       if (tracks.length === 0) return;
 
       if (fromEnded && stopAfterTrack) {
@@ -620,10 +838,14 @@ export default function App() {
       }
       void playTrack(tracks[nextIdx], true);
     },
-    [currentTrack, playTrack, repeat, showNotice, shuffle, stopAfterTrack, tracks]
+    [activeEngine, currentTrack, playTrack, repeat, showNotice, shuffle, stopAfterTrack, tracks]
   );
 
   const handlePrev = useCallback(() => {
+    if (activeEngine === 'native') {
+      void getAuraNative()?.prevTrack();
+      return;
+    }
     if (tracks.length === 0) return;
     const media = mediaRef.current;
     if (media && media.currentTime > 3) {
@@ -634,7 +856,7 @@ export default function App() {
     const currentIdx = tracks.findIndex((t) => t.id === currentTrack?.id);
     const prevIdx = currentIdx <= 0 ? tracks.length - 1 : currentIdx - 1;
     void playTrack(tracks[prevIdx], true);
-  }, [currentTrack, playTrack, tracks]);
+  }, [activeEngine, currentTrack, playTrack, tracks]);
 
   // Sleep Timer Countdown
   useEffect(() => {
@@ -648,6 +870,9 @@ export default function App() {
             media.pause();
             media.volume = isMuted ? 0 : volume;
           }
+          if (activeEngine === 'native') {
+            void getAuraNative()?.stopPlayback();
+          }
           setIsPlaying(false);
           setSleepTotalSec(null);
           showNotice('স্লিপ টাইমার শেষ — প্লেয়ার বন্ধ হয়েছে।');
@@ -657,7 +882,7 @@ export default function App() {
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isMuted, showNotice, sleepRemainingSec, volume]);
+  }, [activeEngine, isMuted, showNotice, sleepRemainingSec, volume]);
 
   // MediaSession Lock-Screen & Notification Bar Controls
   useEffect(() => {
@@ -699,6 +924,11 @@ export default function App() {
   }, [currentTrack, customization.screenOffPlayback, handleNext, handlePlayPause, handlePrev, isPlaying]);
 
   const handleSeek = (time: number) => {
+    if (activeEngine === 'native') {
+      void getAuraNative()?.seekTo({ seconds: time });
+      setCurrentTime(time);
+      return;
+    }
     const media = mediaRef.current;
     if (!media) return;
     media.currentTime = time;
@@ -706,6 +936,10 @@ export default function App() {
   };
 
   const handleSeekRelative = (delta: number) => {
+    if (activeEngine === 'native') {
+      void getAuraNative()?.seekRelative({ deltaSeconds: delta });
+      return;
+    }
     const media = mediaRef.current;
     if (!media) return;
     const next = Math.max(0, Math.min(media.duration || duration || 0, media.currentTime + delta));
@@ -716,6 +950,10 @@ export default function App() {
   const handleToggleFavorite = async (track: Track) => {
     const updated: Track = { ...track, favorite: !track.favorite };
     setTracks((prev) => prev.map((t) => (t.id === track.id ? updated : t)));
+    if (track.source === 'device') {
+      await getAuraNative()?.setFavorite({ mediaId: track.id, favorite: updated.favorite });
+      return;
+    }
     if (track.source === 'local') {
       try {
         await updateLocalTrackMeta(updated);
@@ -850,14 +1088,67 @@ export default function App() {
   };
 
   const handleFullscreen = async () => {
+    if (activeEngine === 'native' && currentTrack?.mediaKind === 'video') {
+      await getAuraNative()?.openVideoPlayer();
+      return;
+    }
     const media = mediaRef.current;
     if (media?.requestFullscreen) {
       try {
-        await media.requestFullscreen();
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else {
+          await media.requestFullscreen();
+          try {
+            const orient = screen.orientation as unknown as {
+              lock?: (o: string) => Promise<void>;
+            };
+            orient?.lock?.('landscape')?.catch?.(() => {});
+          } catch {
+            // Ignore
+          }
+        }
       } catch {
         showNotice('ফুলস্ক্রিন চালু করা যায়নি।');
       }
     }
+  };
+
+  const handleNotificationChange = (patch: Partial<NotificationSettings>) => {
+    setNotificationSettings((prev) => {
+      const next = { ...prev, ...patch };
+      const native = getAuraNative();
+      if (native) {
+        void native.updateNotificationConfig(next);
+      }
+      return next;
+    });
+    showNotice('নোটিফিকেশন কন্ট্রোল আপডেট হয়েছে।');
+  };
+
+  const handleRequestBatteryUnrestricted = async () => {
+    const native = getAuraNative();
+    if (!native) {
+      showNotice('এই অপশনটি Android APK-তে কাজ করবে।');
+      return;
+    }
+    await native.requestIgnoreBatteryOptimizations();
+    showNotice('ব্যাটারি সেটিংসে Unrestricted / Don’t optimize বেছে নিন।');
+  };
+
+  const handleRequestNotifPermission = async () => {
+    const native = getAuraNative();
+    if (!native) {
+      showNotice('এই অপশনটি Android APK-তে কাজ করবে।');
+      return;
+    }
+    const perms = await native.requestNotificationPermission();
+    setNotifPermissionGranted(perms.notificationsGranted);
+    showNotice(
+      perms.notificationsGranted
+        ? 'লকস্ক্রিন নোটিফিকেশন চালু হয়েছে!'
+        : 'নোটিফিকেশন অনুমতি দেওয়া হয়নি।'
+    );
   };
 
   const handleHeaderInstall = async () => {
@@ -1026,9 +1317,17 @@ export default function App() {
                 }}
                 onToggleMute={() => setIsMuted((m) => !m)}
                 onPlaybackRateChange={setPlaybackRate}
-                onToggleShuffle={() => setShuffle((s) => !s)}
+                onToggleShuffle={() => {
+                  const next = !shuffle;
+                  setShuffle(next);
+                  if (activeEngine === 'native') void getAuraNative()?.setShuffle({ enabled: next });
+                }}
                 onCycleRepeat={() =>
-                  setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'))
+                  setRepeat((r) => {
+                    const next: RepeatMode = r === 'off' ? 'all' : r === 'all' ? 'one' : 'off';
+                    if (activeEngine === 'native') void getAuraNative()?.setRepeat({ mode: next });
+                    return next;
+                  })
                 }
                 onToggleFavorite={() => currentTrack && void handleToggleFavorite(currentTrack)}
                 onSelectSeekbarStyle={(seekbarStyle) => updateCustomization({ seekbarStyle })}
@@ -1042,6 +1341,11 @@ export default function App() {
                 onToggleVideoAudioMode={() => setVideoOnlyAudio((v) => !v)}
                 onPiP={() => void handlePiP()}
                 onFullscreen={() => void handleFullscreen()}
+                onOpenNativeVideo={
+                  isNativeAndroid
+                    ? () => void getAuraNative()?.openVideoPlayer()
+                    : undefined
+                }
                 onShare={() => void handleShare()}
               />
             </div>
@@ -1054,6 +1358,11 @@ export default function App() {
                 currentTrackId={currentTrack?.id ?? null}
                 isPlaying={isPlaying}
                 isImporting={isImporting}
+                isNativeAndroid={isNativeAndroid}
+                isScanning={isScanningDevice}
+                mediaPermissionDenied={mediaPermissionDenied}
+                onRescanDevice={() => void runDeviceScan(true)}
+                onRequestPermission={() => void runDeviceScan(true)}
                 onSelectTrack={(t) => void playTrack(t, true)}
                 onToggleFavorite={(t) => void handleToggleFavorite(t)}
                 onDeleteTrack={(t) => void handleDeleteTrack(t)}
@@ -1073,6 +1382,11 @@ export default function App() {
               currentTrackId={currentTrack?.id ?? null}
               isPlaying={isPlaying}
               isImporting={isImporting}
+              isNativeAndroid={isNativeAndroid}
+              isScanning={isScanningDevice}
+              mediaPermissionDenied={mediaPermissionDenied}
+              onRescanDevice={() => void runDeviceScan(true)}
+              onRequestPermission={() => void runDeviceScan(true)}
               onSelectTrack={(t) => {
                 void playTrack(t, true);
                 setActiveTab('player');
@@ -1094,6 +1408,11 @@ export default function App() {
               currentTrackId={currentTrack?.id ?? null}
               isPlaying={isPlaying}
               isImporting={isImporting}
+              isNativeAndroid={isNativeAndroid}
+              isScanning={isScanningDevice}
+              mediaPermissionDenied={mediaPermissionDenied}
+              onRescanDevice={() => void runDeviceScan(true)}
+              onRequestPermission={() => void runDeviceScan(true)}
               onSelectTrack={(t) => {
                 void playTrack(t, true);
                 setActiveTab('player');
@@ -1109,6 +1428,10 @@ export default function App() {
         {activeTab === 'customize' && (
           <CustomizeView
             settings={customization}
+            notificationSettings={notificationSettings}
+            batteryUnrestricted={batteryUnrestricted}
+            notifPermissionGranted={notifPermissionGranted}
+            isNativeAndroid={isNativeAndroid}
             accent={accent}
             analyser={analyser}
             isPlaying={isPlaying}
@@ -1118,8 +1441,13 @@ export default function App() {
             surroundWidth={surroundWidth}
             wakeLockSupported={wakeLockSupported}
             onChange={updateCustomization}
+            onNotificationChange={handleNotificationChange}
+            onRequestBatteryUnrestricted={() => void handleRequestBatteryUnrestricted()}
+            onRequestNotifPermission={() => void handleRequestNotifPermission()}
             onReset={() => {
               setCustomization(DEFAULT_CUSTOMIZATION);
+              setNotificationSettings(DEFAULT_NOTIFICATION_SETTINGS);
+              void getAuraNative()?.updateNotificationConfig(DEFAULT_NOTIFICATION_SETTINGS);
               showNotice('সব ডিজাইন ডিফল্ট করা হয়েছে।');
             }}
             onEqBandChange={(idx, val) => {

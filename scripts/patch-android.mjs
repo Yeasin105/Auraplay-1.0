@@ -3,17 +3,44 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const manifestPath = path.join(root, 'android/app/src/main/AndroidManifest.xml');
-const stringsPath = path.join(root, 'android/app/src/main/res/values/strings.xml');
-const stylesPath = path.join(root, 'android/app/src/main/res/values/styles.xml');
+const androidMain = path.join(root, 'android/app/src/main');
+const manifestPath = path.join(androidMain, 'AndroidManifest.xml');
+const stringsPath = path.join(androidMain, 'res/values/strings.xml');
+const stylesPath = path.join(androidMain, 'res/values/styles.xml');
+const icBgPath = path.join(androidMain, 'res/values/ic_launcher_background.xml');
+const gradleGroovyPath = path.join(root, 'android/app/build.gradle');
+const gradleKtsPath = path.join(root, 'android/app/build.gradle.kts');
+const nativeTemplateDir = path.join(root, 'scripts/android-native');
 const iconSrc = path.join(root, 'public/pwa-512x512.png');
+
+const TARGET_VERSION_CODE = 2;
+const TARGET_VERSION_NAME = '1.1';
 
 if (!fs.existsSync(manifestPath)) {
   console.error('AndroidManifest.xml not found at:', manifestPath);
   process.exit(1);
 }
 
-// 1. Safely inject required media, notification, wake-lock & foreground service permissions
+// 1. Copy native Android Java classes & XML resources (Media3 service, plugin, video activity, layouts, drawables)
+const copyRecursive = (src, dest) => {
+  if (!fs.existsSync(src)) return;
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+};
+
+copyRecursive(path.join(nativeTemplateDir, 'java'), path.join(androidMain, 'java'));
+copyRecursive(path.join(nativeTemplateDir, 'res'), path.join(androidMain, 'res'));
+console.log('Copied native AndroidX Media3 Java classes, layouts, and drawables.');
+
+// 2. Patch AndroidManifest.xml (permissions, foreground mediaPlayback service, video activity, configChanges)
 let manifest = fs.readFileSync(manifestPath, 'utf8');
 
 const permissions = [
@@ -25,6 +52,7 @@ const permissions = [
   { name: 'android.permission.POST_NOTIFICATIONS', xml: '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' },
   { name: 'android.permission.FOREGROUND_SERVICE', xml: '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />' },
   { name: 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', xml: '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />' },
+  { name: 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', xml: '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />' },
 ];
 
 const missingPermissions = permissions
@@ -45,7 +73,7 @@ if (!manifest.includes('android:usesCleartextTraffic=')) {
   );
 }
 
-// Ensure orientation & fullscreen rotation do not destroy playback activity
+// Expand MainActivity configChanges so orientation/fullscreen changes do not recreate WebView
 manifest = manifest.replace(
   /android:configChanges="([^"]*)"/,
   (_match, existing) => {
@@ -56,10 +84,84 @@ manifest = manifest.replace(
   }
 );
 
-fs.writeFileSync(manifestPath, manifest, 'utf8');
-console.log('Patched AndroidManifest.xml with media/background playback permissions.');
+const appInjections = [];
 
-// 2. Update Android app label to বাংলা "ওরা প্লে"
+if (!manifest.includes('AuraPlaybackService')) {
+  appInjections.push(`
+        <service
+            android:name=".AuraPlaybackService"
+            android:exported="true"
+            android:stopWithTask="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>`);
+}
+
+if (!manifest.includes('AuraVideoActivity')) {
+  appInjections.push(`
+        <activity
+            android:name=".AuraVideoActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
+            android:theme="@style/AppTheme.NoActionBar" />`);
+}
+
+if (appInjections.length > 0) {
+  manifest = manifest.replace(
+    '</application>',
+    `${appInjections.join('\n')}\n    </application>`
+  );
+}
+
+fs.writeFileSync(manifestPath, manifest, 'utf8');
+console.log('Patched AndroidManifest.xml with Media3 service, video activity, and all permissions.');
+
+// 3. Patch Gradle version bump (versionCode 2 / versionName "1.1") & Media3 dependencies
+const media3DepsGroovy = `
+    // AndroidX Media3 (ExoPlayer + MediaSessionService + UI) for unstoppable playback & 16:9 video
+    implementation "androidx.media3:media3-exoplayer:1.5.1"
+    implementation "androidx.media3:media3-session:1.5.1"
+    implementation "androidx.media3:media3-ui:1.5.1"
+    implementation "androidx.media3:media3-common:1.5.1"
+    implementation "androidx.media:media:1.7.0"
+    implementation "androidx.core:core:1.15.0"
+    implementation "androidx.annotation:annotation:1.9.1"
+`;
+
+const media3DepsKts = `
+    // AndroidX Media3 (ExoPlayer + MediaSessionService + UI) for unstoppable playback & 16:9 video
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.media:media:1.7.0")
+    implementation("androidx.core:core:1.15.0")
+    implementation("androidx.annotation:annotation:1.9.1")
+`;
+
+if (fs.existsSync(gradleGroovyPath)) {
+  let gradle = fs.readFileSync(gradleGroovyPath, 'utf8');
+  gradle = gradle.replace(/\bversionCode\s+\d+/, `versionCode ${TARGET_VERSION_CODE}`);
+  gradle = gradle.replace(/\bversionName\s+["'][^"']*["']/, `versionName "${TARGET_VERSION_NAME}"`);
+  if (!gradle.includes('androidx.media3:media3-exoplayer')) {
+    gradle = gradle.replace(/\bdependencies\s*\{/, `dependencies {\n${media3DepsGroovy}`);
+  }
+  fs.writeFileSync(gradleGroovyPath, gradle, 'utf8');
+  console.log(`Updated build.gradle -> versionCode ${TARGET_VERSION_CODE}, versionName "${TARGET_VERSION_NAME}", added Media3 deps.`);
+} else if (fs.existsSync(gradleKtsPath)) {
+  let gradle = fs.readFileSync(gradleKtsPath, 'utf8');
+  gradle = gradle.replace(/\bversionCode\s*=\s*\d+/, `versionCode = ${TARGET_VERSION_CODE}`);
+  gradle = gradle.replace(/\bversionName\s*=\s*["'][^"']*["']/, `versionName = "${TARGET_VERSION_NAME}"`);
+  if (!gradle.includes('androidx.media3:media3-exoplayer')) {
+    gradle = gradle.replace(/\bdependencies\s*\{/, `dependencies {\n${media3DepsKts}`);
+  }
+  fs.writeFileSync(gradleKtsPath, gradle, 'utf8');
+  console.log(`Updated build.gradle.kts -> versionCode ${TARGET_VERSION_CODE}, versionName "${TARGET_VERSION_NAME}", added Media3 deps.`);
+}
+
+// 4. Update Android app label to বাংলা "ওরা প্লে"
 if (fs.existsSync(stringsPath)) {
   let stringsXml = fs.readFileSync(stringsPath, 'utf8');
   stringsXml = stringsXml.replace(
@@ -74,7 +176,7 @@ if (fs.existsSync(stringsPath)) {
   console.log('Updated strings.xml app_name to ওরা প্লে.');
 }
 
-// 3. Match dark obsidian status bar / splash / adaptive icon background
+// 5. Match dark obsidian status bar / splash / adaptive icon background
 if (fs.existsSync(stylesPath)) {
   let stylesXml = fs.readFileSync(stylesPath, 'utf8');
   if (!stylesXml.includes('android:statusBarColor')) {
@@ -86,7 +188,6 @@ if (fs.existsSync(stylesPath)) {
   }
 }
 
-const icBgPath = path.join(root, 'android/app/src/main/res/values/ic_launcher_background.xml');
 if (fs.existsSync(icBgPath)) {
   let icBgXml = fs.readFileSync(icBgPath, 'utf8');
   icBgXml = icBgXml.replace(
@@ -97,7 +198,7 @@ if (fs.existsSync(icBgPath)) {
   console.log('Updated ic_launcher_background.xml to #060913.');
 }
 
-// 4. Generate custom Aura Play mipmap launcher icons from public/pwa-512x512.png
+// 6. Generate custom Aura Play mipmap launcher icons from public/pwa-512x512.png
 if (fs.existsSync(iconSrc)) {
   const densities = [
     { dir: 'mipmap-mdpi', size: 48 },
@@ -116,7 +217,7 @@ if (fs.existsSync(iconSrc)) {
   }
 
   for (const { dir, size } of densities) {
-    const outDir = path.join(root, 'android/app/src/main/res', dir);
+    const outDir = path.join(androidMain, 'res', dir);
     if (!fs.existsSync(outDir)) continue;
     for (const filename of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
       const target = path.join(outDir, filename);
