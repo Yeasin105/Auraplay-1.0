@@ -82,14 +82,28 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare named APK file
+      - name: Prepare, verify ZIP integrity & APK signature
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK_PATH" || (echo "ERROR: APK not generated!" && exit 1)
           cp "$APK_PATH" AuraPlay.apk
           ls -lh AuraPlay.apk
 
-      - name: Upload APK as downloadable Artifact
+          # 1. Verify APK archive is NOT corrupted (extractable ZIP check)
+          unzip -tq AuraPlay.apk
+          echo "APK ZIP integrity check: PASSED"
+
+          # 2. Verify APK signature with Android SDK apksigner
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs AuraPlay.apk
+            echo "APK signature check: PASSED"
+          else
+            echo "WARN: apksigner not found; skipping signature print"
+          fi
+
+      - name: Upload APK as downloadable Artifact (GitHub wraps in .zip)
         uses: actions/upload-artifact@v4
         with:
           name: AuraPlay-APK
@@ -97,18 +111,27 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish APK to GitHub Releases (direct phone download)
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+      - name: Publish direct AuraPlay.apk to GitHub Releases (NO .zip extraction needed)
+        id: gh_release
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.1.${{ github.run_number }}
           name: "ওরা প্লে (Aura Play) v1.1.${{ github.run_number }}"
           body: |
-            সরাসরি আপনার Android ফোনে **AuraPlay.apk** ডাউনলোড করে আপডেট/ইনস্টল করুন (v1.1 · versionCode 2)।
-            - AndroidX Media3 ব্যাকগ্রাউন্ড সার্ভিস (স্ক্রিন অফ, লক ও Recent থেকে সরালেও বন্ধ হবে না)
-            - কাস্টমাইজেবল লকস্ক্রিন ও নোটিফিকেশন কন্ট্রোল (Standard MediaStyle + Custom RemoteViews)
-            - ডিভাইসের সব অডিও ও ভিডিও অটো-স্ক্যান (MediaStore)
-            - সেন্টারড 16:9 ওয়াইডস্ক্রিন ভিডিও প্লেয়ার ও ল্যান্ডস্কেপ ফুলস্ক্রিন মোড
+            সরাসরি আপনার Android ফোনে **AuraPlay.apk** ডাউনলোড করে ইনস্টল করুন (ZIP এক্সট্রাক্ট করতে হবে না!)।
+            - Version: **v1.1** (`versionCode 2`)
+            - পুরোনো ভার্সন ইনস্টল থাকলে আগে আনইনস্টল করে তারপর নতুন APK ইনস্টল করুন।
           files: AuraPlay.apk
+          fail_on_unmatched_files: true
           make_latest: "true"
+
+      - name: Write direct download summary
+        run: |
+          SIZE="$(du -h AuraPlay.apk | cut -f1)"
+          {
+            echo "### ✅ AuraPlay.apk তৈরি ও যাচাই সম্পন্ন ($SIZE)"
+            echo "- **সরাসরি APK (ZIP ছাড়া):** রিপোজিটরির **Releases** ট্যাব থেকে \`AuraPlay.apk\` ডাউনলোড করুন।"
+            echo "- **Artifacts থেকে নামালে:** \`AuraPlay-APK.zip\` আগে **ZArchiver** দিয়ে Extract করুন, তারপর ভেতরের \`AuraPlay.apk\` ইনস্টল করুন।"
+            echo "- **App not installed দেখালে:** ফোনে পুরোনো **ওরা প্লে (Aura Play)** থাকলে আগে Uninstall করুন, তারপর নতুন APK ইনস্টল করুন।"
+          } >> "$GITHUB_STEP_SUMMARY"
